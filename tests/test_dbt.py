@@ -4,10 +4,13 @@ import requests
 from cru_dse_utils import get_dbt_job_list, trigger_dbt_job, get_dbt_run_status, dbt_run
 
 
-# Clear DBT_BASE_URL so tests use the default host unless they set it.
+TEST_BASE_URL = "https://dbt.example.com/api/v2"
+
+
+# Every test calls the API at a placeholder host unless it sets its own.
 @pytest.fixture(autouse=True)
-def clear_dbt_base_url(monkeypatch):
-    monkeypatch.delenv("DBT_BASE_URL", raising=False)
+def dbt_base_url(monkeypatch):
+    monkeypatch.setenv("DBT_BASE_URL", TEST_BASE_URL)
 
 
 # Fixture to setup variables for get_dbt_job_list
@@ -37,7 +40,7 @@ def test_get_dbt_job_list(
     # Assert
     mock_get_credentials.assert_called_once_with(secret_name)
     mock_requests.get.assert_called_once_with(
-        f"https://kw745.us1.dbt.com/api/v2/accounts/{account_id}/jobs/",
+        f"{TEST_BASE_URL}/accounts/{account_id}/jobs/",
         headers={
             "Authorization": f"Token fake_token",
             "Content-Type": "application/json",
@@ -90,7 +93,7 @@ def test_get_dbt_job_list_request_error(
     # Assert
     mock_get_credentials.assert_called_once_with(secret_name)
     mock_requests.get.assert_called_once_with(
-        f"https://kw745.us1.dbt.com/api/v2/accounts/{account_id}/jobs/",
+        f"{TEST_BASE_URL}/accounts/{account_id}/jobs/",
         headers={
             "Authorization": f"Token fake_token",
             "Content-Type": "application/json",
@@ -133,7 +136,7 @@ def test_trigger_dbt_job(
     mock_post.assert_called_once()
     assert (
         mock_post.call_args.args[0]
-        == f"https://kw745.us1.dbt.com/api/v2/accounts/{account_id}/jobs/{job_id}/run/"
+        == f"{TEST_BASE_URL}/accounts/{account_id}/jobs/{job_id}/run/"
     )
     assert result == run_id
 
@@ -155,16 +158,16 @@ def test_get_dbt_run_status(mock_logging, mock_get, setup_variables):
     mock_get.assert_called_once()
     assert (
         mock_get.call_args.args[0]
-        == f"https://kw745.us1.dbt.com/api/v2/accounts/10206/runs/{run_id}/"
+        == f"{TEST_BASE_URL}/accounts/10206/runs/{run_id}/"
     )
     assert result == 10
 
 
-# Test that DBT_BASE_URL overrides the default host, set after import.
+# Test that DBT_BASE_URL is read at call time, so a value set after import is used.
 @patch("cru_dse_utils.dbt.get_general_credentials")
 @patch("cru_dse_utils.dbt.requests")
 @patch("cru_dse_utils.dbt.logging")
-def test_dbt_base_url_override(
+def test_dbt_base_url_read_at_call_time(
     mock_logging, mock_requests, mock_get_credentials, monkeypatch, setup_variables
 ):
     # Arrange
@@ -221,3 +224,17 @@ def test_dbt_run(
     mock_logging.getLogger.return_value.info.assert_called_with(
         f"dbt job run completed successfully."
     )
+
+
+# Test that a missing DBT_BASE_URL stops the call with a clear error instead of guessing a host.
+@pytest.mark.parametrize("value", [None, "", "   "])
+@patch("cru_dse_utils.dbt.requests")
+def test_dbt_base_url_required(mock_requests, monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("DBT_BASE_URL", raising=False)
+    else:
+        monkeypatch.setenv("DBT_BASE_URL", value)
+
+    with pytest.raises(RuntimeError, match="DBT_BASE_URL is not set"):
+        get_dbt_run_status("1", "token")
+    mock_requests.get.assert_not_called()

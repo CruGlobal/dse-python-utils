@@ -5,20 +5,27 @@ import time
 from typing import List, Dict, Any, Optional, Union
 from cru_dse_utils import get_general_credentials
 
-DEFAULT_DBT_BASE_URL = "https://kw745.us1.dbt.com/api/v2"
-
-
 def get_dbt_base_url() -> str:
     """
     Returns the dbt Cloud API base URL.
 
     Reads the DBT_BASE_URL environment variable at call time, so callers can
-    set it after import. Falls back to Cru's account-specific host.
+    set it after import. Set it to your account's API base URL, ending in
+    /api/v2.
 
     Returns:
         str: The API base URL, without a trailing slash.
+
+    Raises:
+        RuntimeError: DBT_BASE_URL is not set.
     """
-    return (os.environ.get("DBT_BASE_URL") or DEFAULT_DBT_BASE_URL).rstrip("/")
+    base_url = os.environ.get("DBT_BASE_URL", "").strip()
+    if not base_url:
+        raise RuntimeError(
+            "DBT_BASE_URL is not set. Set it to your dbt Cloud account's API base URL, "
+            "for example https://<account host>/api/v2."
+        )
+    return base_url.rstrip("/")
 
 
 def get_dbt_job_list(account_id: str, secret_name: str) -> None:
