@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cru-dse-utils"
-version = "0.1.8"
+version = "0.2.0"
 description = "Cru DSE Python Utils"
 readme = "README.md"
-authors = [{ name = "Cru DSE Team", email = "tony.guan@cru.org" }]
+authors = [{ name = "Cru DSE Team" }]
 license = { file = "LICENSE" }
 classifiers = [
     "License :: OSI Approved :: MIT License",

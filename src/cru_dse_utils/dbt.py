@@ -5,20 +5,28 @@ import time
 from typing import List, Dict, Any, Optional, Union
 from cru_dse_utils import get_general_credentials
 
-DEFAULT_DBT_BASE_URL = "https://kw745.us1.dbt.com/api/v2"
-
 
 def get_dbt_base_url() -> str:
     """
     Returns the dbt Cloud API base URL.
 
     Reads the DBT_BASE_URL environment variable at call time, so callers can
-    set it after import. Falls back to Cru's account-specific host.
+    set it after import. Set it to your dbt Cloud account's host, with or
+    without /api/v2; /api/v2 is added when it is missing.
 
     Returns:
-        str: The API base URL, without a trailing slash.
+        str: The API base URL, ending in /api/v2 without a trailing slash.
+
+    Raises:
+        RuntimeError: DBT_BASE_URL is not set.
     """
-    return (os.environ.get("DBT_BASE_URL") or DEFAULT_DBT_BASE_URL).rstrip("/")
+    base_url = os.environ.get("DBT_BASE_URL", "").strip().rstrip("/")
+    if not base_url:
+        raise RuntimeError(
+            "DBT_BASE_URL is not set. Set it to your dbt Cloud account's host, "
+            "for example https://<account host>."
+        )
+    return base_url if base_url.endswith("/api/v2") else f"{base_url}/api/v2"
 
 
 def get_dbt_job_list(account_id: str, secret_name: str) -> None:
@@ -92,7 +100,7 @@ def trigger_dbt_job(account_id: str, job_id: str, token: str) -> Union[str, None
         return None
 
 
-def get_dbt_run_status(run_id: str, token: str) -> int:
+def get_dbt_run_status(account_id: str, run_id: str, token: str) -> int:
     """
     Retrieves the status of a dbt job run.
 
@@ -103,6 +111,7 @@ def get_dbt_run_status(run_id: str, token: str) -> int:
     job run.
 
     Args:
+        account_id (str): The ID of the account in dbt Cloud.
         run_id (str): The id of the dbt job run.
         token (str): The dbt Cloud API token.
 
@@ -115,7 +124,7 @@ def get_dbt_run_status(run_id: str, token: str) -> int:
         "Authorization": f"Token {token}",
         "Content-Type": "application/json",
     }
-    url = f"{get_dbt_base_url()}/accounts/10206/runs/{run_id}/"
+    url = f"{get_dbt_base_url()}/accounts/{account_id}/runs/{run_id}/"
     try:
         r = requests.get(url, headers=headers)
         r.raise_for_status()
@@ -166,7 +175,7 @@ def dbt_run(
 
         while True:
             time.sleep(30)
-            status = get_dbt_run_status(run_id, token)
+            status = get_dbt_run_status(account_id, run_id, token)
             status_str = {
                 0: "Status not available",
                 1: "Queued",
