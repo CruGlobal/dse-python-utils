@@ -107,8 +107,8 @@ def test_get_dbt_job_list_request_error(
 # fixture to set up variables for testing dbt_run related functions
 @pytest.fixture
 def setup_variables():
-    account_id = "10206"
-    job_id = "85521"
+    account_id = "12345"
+    job_id = "67890"
     secret_name = "MY_SECRET"
     token = "fake_token"
     run_id = "run123"
@@ -152,13 +152,13 @@ def test_get_dbt_run_status(mock_logging, mock_get, setup_variables):
     mock_get.return_value = mock_response
 
     # Act
-    result = get_dbt_run_status(run_id, token)
+    result = get_dbt_run_status(account_id, run_id, token)
 
     # Assert
     mock_get.assert_called_once()
     assert (
         mock_get.call_args.args[0]
-        == f"{TEST_BASE_URL}/accounts/10206/runs/{run_id}/"
+        == f"{TEST_BASE_URL}/accounts/{account_id}/runs/{run_id}/"
     )
     assert result == 10
 
@@ -172,7 +172,7 @@ def test_dbt_base_url_read_at_call_time(
 ):
     # Arrange
     account_id, job_id, secret_name, token, run_id = setup_variables
-    monkeypatch.setenv("DBT_BASE_URL", "https://example.dbt.com/api/v2/")
+    monkeypatch.setenv("DBT_BASE_URL", "https://other.example.com/api/v2/")
     mock_get_credentials.return_value = token
     mock_requests.get.return_value.json.return_value = {"data": {"status": 10}}
     mock_requests.post.return_value.json.return_value = {"data": {"id": run_id}}
@@ -180,17 +180,17 @@ def test_dbt_base_url_read_at_call_time(
     # Act
     get_dbt_job_list(account_id, secret_name)
     trigger_dbt_job(account_id, job_id, token)
-    get_dbt_run_status(run_id, token)
+    get_dbt_run_status(account_id, run_id, token)
 
     # Assert
     get_urls = [c.args[0] for c in mock_requests.get.call_args_list]
     assert get_urls == [
-        f"https://example.dbt.com/api/v2/accounts/{account_id}/jobs/",
-        f"https://example.dbt.com/api/v2/accounts/10206/runs/{run_id}/",
+        f"https://other.example.com/api/v2/accounts/{account_id}/jobs/",
+        f"https://other.example.com/api/v2/accounts/{account_id}/runs/{run_id}/",
     ]
     assert (
         mock_requests.post.call_args.args[0]
-        == f"https://example.dbt.com/api/v2/accounts/{account_id}/jobs/{job_id}/run/"
+        == f"https://other.example.com/api/v2/accounts/{account_id}/jobs/{job_id}/run/"
     )
 
 
@@ -220,21 +220,53 @@ def test_dbt_run(
     # Assert
     mock_get_credentials.assert_called_once_with(secret_name)
     mock_trigger_dbt_job.assert_called_once_with(account_id, job_id, token)
-    mock_get_dbt_run_status.assert_called()
+    mock_get_dbt_run_status.assert_called_with(account_id, run_id, token)
     mock_logging.getLogger.return_value.info.assert_called_with(
         f"dbt job run completed successfully."
     )
 
 
-# Test that a missing DBT_BASE_URL stops the call with a clear error instead of guessing a host.
-@pytest.mark.parametrize("value", [None, "", "   "])
+# Test that a missing DBT_BASE_URL stops each call with a clear error instead of guessing a host.
+@pytest.mark.parametrize("value", [None, "", "   ", "/"])
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda: get_dbt_job_list("12345", "MY_SECRET"),
+        lambda: trigger_dbt_job("12345", "67890", "token"),
+        lambda: get_dbt_run_status("12345", "1", "token"),
+    ],
+    ids=["get_dbt_job_list", "trigger_dbt_job", "get_dbt_run_status"],
+)
+@patch("cru_dse_utils.dbt.get_general_credentials", return_value="token")
 @patch("cru_dse_utils.dbt.requests")
-def test_dbt_base_url_required(mock_requests, monkeypatch, value):
+def test_dbt_base_url_required(mock_requests, mock_get_credentials, monkeypatch, call, value):
     if value is None:
         monkeypatch.delenv("DBT_BASE_URL", raising=False)
     else:
         monkeypatch.setenv("DBT_BASE_URL", value)
 
     with pytest.raises(RuntimeError, match="DBT_BASE_URL is not set"):
-        get_dbt_run_status("1", "token")
+        call()
     mock_requests.get.assert_not_called()
+    mock_requests.post.assert_not_called()
+
+
+# Test that a bare host gets /api/v2 added, so it doesn't build URLs that 404.
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://dbt.example.com",
+        "https://dbt.example.com/",
+        "https://dbt.example.com/api/v2",
+        "https://dbt.example.com/api/v2/",
+    ],
+)
+@patch("cru_dse_utils.dbt.requests.get")
+@patch("cru_dse_utils.dbt.logging")
+def test_dbt_base_url_bare_host(mock_logging, mock_get, monkeypatch, value):
+    monkeypatch.setenv("DBT_BASE_URL", value)
+    mock_get.return_value.json.return_value = {"data": {"status": 10}}
+
+    get_dbt_run_status("12345", "run123", "token")
+
+    assert mock_get.call_args.args[0] == f"{TEST_BASE_URL}/accounts/12345/runs/run123/"

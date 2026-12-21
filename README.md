@@ -18,7 +18,7 @@ To use the package, import the desired functions from the appropriate subfolder.
 
 Refer to the function docstring for instructions how to use the functions
 
-The dbt functions need the `DBT_BASE_URL` environment variable set to your dbt Cloud account's API base URL, ending in `/api/v2`. They raise an error when it is not set.
+The dbt functions need the `DBT_BASE_URL` environment variable set to your dbt Cloud account's host, with or without `/api/v2` (it is added when missing). They raise an error when it is not set.
 
 ## Contributing
 If you would like to contribute to the package, please follow these steps:
